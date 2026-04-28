@@ -11,23 +11,24 @@ from wigner import wigner_dl
 from scipy.interpolate import interp1d
 
 from wigner import wigner_3jj
-from astropy.cosmology import Planck18
+from astropy.cosmology import Planck15
+import sys
 
 def process_cosmos_data(fits_path, survey_area_deg2, cosmo, zint, num_bins):
     
-    # Load FITS data
-    with fits.open(fits_path) as hdu_list:
-        table_data = Table(hdu_list[1].data)
+    # # Load FITS data
+    # with fits.open(fits_path) as hdu_list:
+    table_data = np.load(fits_path) #Table(hdu_list[1].data)
         
     # keep only galaxies with 2.75 <= z <= 5.2
-    z_galaxies = table_data['ZPhot']
-    cut_mask = (z_galaxies >= 2.75) & (z_galaxies <= 5.2)
-    table_data = table_data[cut_mask]
+    # z_galaxies = table_data['ZPhot']
+    # cut_mask = (z_galaxies >= 2.75) & (z_galaxies <= 5.2)
+    # table_data = table_data[cut_mask]
 
-    z_galaxies = table_data['ZPhot']
+    z_galaxies = table_data['zred']
     
     # z bins maximum value
-    zfin = 3.5
+    zfin = z_max
     z_bins = np.linspace(zint, zfin, num_bins, endpoint=True)
     z_bin_centers = (z_bins[:-1] + z_bins[1:]) / 2
 
@@ -55,10 +56,10 @@ def process_cosmos_data(fits_path, survey_area_deg2, cosmo, zint, num_bins):
 
 def create_number_count_tracer(cosmo):
     
-    file_name = 'Z3_COSMOS_FinalSample.fits'    #z=3 sample
-    survey_area = 1.51          # sq degree
-    z_int = 2.75          
-    num_z_bins = 20
+    file_name = "Data/galHI_fov%i_srms%i_%impc_%i_%i.npz" %(fov, srms, boxsize, ii,jj)   #z=3 sample
+    survey_area = (fov)**2         # sq degree
+    z_int = 1e-2        
+    num_z_bins = 50
     
     number_density, z_centers, z_bins = process_cosmos_data(file_name, survey_area, cosmo, z_int, num_z_bins)
 
@@ -133,16 +134,11 @@ def comoving_volume_element(cosmo, a):
     return Dh * Dm**2 / (Ez * a**2)
 
     
-def calculate_hod_correlations(theta_arcsec, cosmo_params, HOD_params):
-    
-    z_min=2.75
-    z_max=3.5 
-    
-    z = 3.125  
+def calculate_hod_correlations(theta_degree, cosmo_params, HOD_params):
     
     ell = np.arange(1, 7e5+1)     # Angular wavenumbers
 
-    theta_deg = theta_arcsec/3600
+    # theta_deg = theta_degree/3600
     
     cosmo = ccl.Cosmology(**cosmo_params)
 
@@ -152,7 +148,7 @@ def calculate_hod_correlations(theta_arcsec, cosmo_params, HOD_params):
     nc_tracer, hmd_200m, cM, hmc,a_arr = create_number_count_tracer(cosmo)
     
     # Unpack HOD parameters
-    log10Mmin_0, log10M1_0, alpha_0, fc_0, bg_0 = HOD_params
+    log10Mmin_0, log10M1_0, fc_0, bg_0 = HOD_params # alpha_0, fc_0, bg_0
 
     # Define the HOD profile
     hod_manual = ccl.halos.HaloProfileHOD(mass_def=hmd_200m, concentration=cM, 
@@ -160,7 +156,7 @@ def calculate_hod_correlations(theta_arcsec, cosmo_params, HOD_params):
                                           siglnM_0=0.2,
                                           log10M0_0=0.5+log10Mmin_0,
                                           log10M1_0=log10M1_0, 
-                                          alpha_0=alpha_0,
+                                          alpha_0= 1, #alpha_0,
                                           fc_0=fc_0, 
                                           bg_0=bg_0,
                                           bmax_0=1.0, 
@@ -191,13 +187,13 @@ def calculate_hod_correlations(theta_arcsec, cosmo_params, HOD_params):
     #pk_ggf_manual_2halo = ccl.halos.halomod_Pk2D(cosmo, hmc, hod_manual, a_arr=a_arr, prof_2pt=HOD2pt, p_of_k_a=p_of_k_a_nonlin, get_1h=False,get_2h=True)
     
     # Calculate correlation functions
-    xip_wig_NN = wigD_correlation(cosmo, ell, nc_tracer, nc_tracer, 'NN', theta_deg, p_of_k_a=pk_ggf_manual, sampling=4e6)
+    xip_wig_NN = wigD_correlation(cosmo, ell, nc_tracer, nc_tracer, 'NN', theta_degree, p_of_k_a=pk_ggf_manual, sampling=4e6)
     
     # 1-halo term
-    xip_wig_NN_1halo = wigD_correlation(cosmo, ell, nc_tracer, nc_tracer, 'NN', theta_deg,
+    xip_wig_NN_1halo = wigD_correlation(cosmo, ell, nc_tracer, nc_tracer, 'NN', theta_degree,
                               p_of_k_a=pk_ggf_manual_1halo, sampling=4e6)
     # 2-halo term
-    xip_wig_NN_2halo = wigD_correlation(cosmo, ell, nc_tracer, nc_tracer, 'NN', theta_deg,
+    xip_wig_NN_2halo = wigD_correlation(cosmo, ell, nc_tracer, nc_tracer, 'NN', theta_degree,
                               p_of_k_a=pk_ggf_manual_2halo, sampling=4e6)
     
     # (not Pk2D object) P_full
@@ -212,7 +208,7 @@ def calculate_hod_correlations(theta_arcsec, cosmo_params, HOD_params):
     
     return xip_wig_NN, nc_tracer, n_g_theor, xip_wig_NN_1halo, xip_wig_NN_2halo, gal_bias
 
-def calculate_ng(theta, ang_arcsec, cosmo_params):
+def calculate_ng(theta, ang_degree, cosmo_params):
     
     cosmo = ccl.Cosmology(**cosmo_params)
     
@@ -220,7 +216,7 @@ def calculate_ng(theta, ang_arcsec, cosmo_params):
     nc_tracer, hmd_200m, cM, hmc,a_arr = create_number_count_tracer(cosmo)
     
     # Unpack HOD parameters
-    log10Mmin_0, log10M1_0, alpha_0, fc_0, bg_0 = theta
+    log10Mmin_0, log10M1_0, fc_0, bg_0 = theta # alpha_0, fc_0, bg_0
 
     # Define the HOD profile
     hod_manual = ccl.halos.HaloProfileHOD(mass_def=hmd_200m, concentration=cM, 
@@ -228,14 +224,12 @@ def calculate_ng(theta, ang_arcsec, cosmo_params):
                                           siglnM_0=0.2,
                                           log10M0_0= 0.5+log10Mmin_0,
                                           log10M1_0=log10M1_0, 
-                                          alpha_0=alpha_0,
+                                          alpha_0=1, #alpha_0,
                                           fc_0=fc_0, 
                                           bg_0=bg_0,
                                           bmax_0=1.0, 
                                           a_pivot=1.0, ns_independent=False, is_number_counts=True)
 
-    z_min=2.75
-    z_max=3.5 
     
     a_arr_1 = np.linspace(1/(1+z_max),1/(1+z_min), 100)
     
@@ -254,21 +248,23 @@ def calculate_ng(theta, ang_arcsec, cosmo_params):
 def log_prior(theta):
     # The final prior
     
-    log10Mmin_0, log10M1_0, alpha_0, fc_0, bg_0 = theta
+    log10Mmin_0, log10M1_0, fc_0, bg_0 = theta # alpha_0, fc_0, bg_0
 
     if 0.0 < log10Mmin_0 < 15.0 and \
         0.0 < log10M1_0 < 17.0 and log10M1_0 > log10Mmin_0 and \
-        0.0 <= alpha_0 and 0.0 <= bg_0 <= 4 and 0.0 <= fc_0 <=1.0:
+        0.0 <= bg_0 <= 4 and 0.0 <= fc_0 <=1.0:
         return 0.0
+        # 0.0 <= alpha_0 and 0.0 <= bg_0 <= 4 and 0.0 <= fc_0 <=1.0:
+        # return 0.0
     
     return -np.inf
 
 
-def log_likelihood(theta, ang_arcsec, data, inv_cov, shot_noise, ic, start_pt=0):
+def log_likelihood(theta, ang_degree, data, inv_cov, shot_noise, ic, start_pt=0):
     
-    HOD_params = (theta[0], theta[1], theta[2], theta[3], theta[4])
+    HOD_params = (theta[0], theta[1], theta[2], theta[3]) #, theta[4])
 
-    xip_all, nc_tracer, n_g, M_1halo, M_2halo, gal_bias = calculate_hod_correlations(ang_arcsec,cosmo_params, HOD_params)
+    xip_all, nc_tracer, n_g, M_1halo, M_2halo, gal_bias = calculate_hod_correlations(ang_degree,cosmo_params, HOD_params)
         
     M = np.array(xip_all)   # the total halo model
     
@@ -289,7 +285,7 @@ def log_likelihood(theta, ang_arcsec, data, inv_cov, shot_noise, ic, start_pt=0)
 
 def log_probability(
     theta, 
-    ang_arcsec, 
+    ang_degree, 
     data, 
     inv_cov,
     shot_noise, 
@@ -300,7 +296,7 @@ def log_probability(
     lp = log_prior(theta)
     if not np.isfinite(lp):
         
-        M_empty = np.zeros_like(ang_arcsec)
+        M_empty = np.zeros_like(ang_degree)
         blob = M_empty.copy()
         blob = np.append(blob, M_empty)
         blob = np.append(blob, M_empty)
@@ -310,10 +306,7 @@ def log_probability(
         return -np.inf, blob
 
     # the likelihood
-    log_like, M, n_g_theoretical, M_1halo, M_2halo, gal_bias= log_likelihood(theta, ang_arcsec, data, inv_cov,shot_noise, ic,start_pt=start_pt)
-    
-    # true value from survey data
-    n_g_observe = 0.00311
+    log_like, M, n_g_theoretical, M_1halo, M_2halo, gal_bias= log_likelihood(theta, ang_degree, data, inv_cov,shot_noise, ic, start_pt=start_pt)
 
     # error in the number density.
     sigma_log_ng = 0.1*np.log(n_g_observe)
@@ -331,9 +324,27 @@ def log_probability(
 
     return lp + log_like + log_like2, blob  
 
-    
+ii = 2 #int(sys.argv[1])
+jj = 1 #int(sys.argv[2])
+box = 1
+fov = [29, 20][box]
+npatch = 500
+srms = 1000
+boxsize = [100, 300][box]
+
+# true value from survey data
+n_g_observe = np.load("Data/galHI_fov%i_srms%i_%impc_%i_%i.npz" %(fov, srms, boxsize, ii, jj))["n_g"]
+
+z_min=0.01
+z_max=[0.025, 0.067][box]
+
+z = (z_min + z_max)/ 2
+
 # Define initial halo model parameters
-log10Mmin_0 = 11.0
+if ii ==2 and jj==1:
+    log10Mmin_0 = 9.0
+else:
+    log10Mmin_0 = 10.0
 #siglnM_0 = 0.2 * np.sqrt(2)
 #log10M0_0 = 10.50
 log10M1_0 = 12.5
@@ -343,31 +354,32 @@ bg_0 = 0.2
 #bmax_0 = 1.0
 #a_pivot = 1.0
 
-h = Planck18.h
-Omega_b = Planck18.Ob0
-Omega_c = Planck18.Odm0
-Omega_m = Planck18.Om0
-n_s = Planck18.meta['n']
-sigma8 = Planck18.meta['sigma8']
-Neff=Planck18.Neff
+h = Planck15.h
+Omega_b = Planck15.Ob0
+Omega_c = Planck15.Odm0
+Omega_m = Planck15.Om0
+n_s = Planck15.meta['n']
+sigma8 = Planck15.meta['sigma8']
+Neff=Planck15.Neff
 
 cosmo_params = {'Omega_c': Omega_c, 'Omega_b': Omega_b, 'h': h, 'sigma8': sigma8, 'n_s': n_s, 'Neff': Neff}
 
-theta_0 = log10Mmin_0, log10M1_0, alpha_0, fc_0, bg_0
+theta_0 = log10Mmin_0, log10M1_0, fc_0, bg_0 # alpha_0, fc_0, bg_0
 
 # load measurements from TreeCorr
-csv_filename = 'acf_cosmos_z3_300npatch.csv'
-data_2 = pd.read_csv(csv_filename)
+filename = 'Data/acf_%isrms_%inpatch_landy_%i_%i.npz' %(srms, npatch, ii, jj)
+data_2 = np.load(filename)
 
-dd_cov = np.loadtxt('cov_cosmos_z3_300npatch_landy.csv', delimiter=',')
+dd_cov = np.loadtxt('Data/cov_hi_%inpatch_landy_%ifov_%iJySrms_%impc_%i_%i.txt' %(npatch, fov, srms, boxsize, ii, jj), delimiter=',')
 C = np.array(dd_cov)  # covariance 
 C_inv = np.linalg.inv(C)  
     
-theta_arcsec = np.array(data_2.r)
+theta_degree = np.array(data_2["r"])
 
 # IC measurements
-ic = np.loadtxt('z3_IC_list.csv', delimiter=',')
+ic = np.loadtxt('Data/IC_list_%isrms_%i_%i.csv' %(srms, ii, jj), delimiter=',')
 
 # shot noise measurements
-shot_noise = np.loadtxt('z3_shot_noise_list.csv', delimiter=',')
+shot_noise = np.loadtxt('Data/shot_noise_list_%isrms_%i_%i.csv' %(srms, ii, jj), delimiter=',')
+# 1 / len(np.load("Data/galHI_fov%i_srms%i_300mpc_%i_%i.npz" %(fov, srms, ii, jj))["ra"]) #
 
